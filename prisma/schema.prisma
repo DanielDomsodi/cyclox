@@ -26,6 +26,7 @@ model User {
   serviceConnections ServiceConnection[]
   createdAt          DateTime            @default(now()) @db.Timestamptz(6)
   updatedAt          DateTime            @updatedAt @db.Timestamptz(6)
+  zoneSets           ZoneSet[]
 }
 
 model Account {
@@ -65,31 +66,58 @@ model VerificationToken {
 }
 
 model Activity {
-  id              Int      @id @default(autoincrement())
-  sourceId        String   @unique @db.VarChar(30)
-  source          String   @db.VarChar(100)
+  id              Int                @id @default(autoincrement())
+  sourceId        String             @unique @db.VarChar(30)
+  source          String             @db.VarChar(100)
   name            String
-  startDate       DateTime @db.Timestamptz(6)
+  startDate       DateTime           @db.Timestamptz(6)
   elapsedTime     Int
   movingTime      Int
   distance        Float?
   elevationGain   Float?
-  calories        Int?     @db.SmallInt
-  averageWatts    Int?     @db.SmallInt
-  maxWatts        Int?     @db.SmallInt
-  normalizedPower Int?     @db.SmallInt
-  trainingLoad    Int?     @db.SmallInt
-  averageHR       Int?     @db.SmallInt
-  maxHR           Int?     @db.SmallInt
-  hrLoad          Int?     @db.SmallInt
-  createdAt       DateTime @default(now()) @db.Timestamptz(6)
-  updatedAt       DateTime @updatedAt @db.Timestamptz(6)
+  calories        Int?               @db.SmallInt
+  averageWatts    Int?               @db.SmallInt
+  maxWatts        Int?               @db.SmallInt
+  normalizedPower Int?               @db.SmallInt
+  trainingLoad    Int?               @db.SmallInt
+  averageHR       Int?               @db.SmallInt
+  maxHR           Int?               @db.SmallInt
+  hrLoad          Int?               @db.SmallInt
+  createdAt       DateTime           @default(now()) @db.Timestamptz(6)
+  updatedAt       DateTime           @updatedAt @db.Timestamptz(6)
   averageSpeed    Float?
   maxSpeed        Float?
   kilojoules      Float?
   averageCadence  Float?
   userId          String?
-  user            User?    @relation(fields: [userId], references: [id])
+  user            User?              @relation(fields: [userId], references: [id])
+  streams         ActivityStream[]
+  zoneTimes       ActivityZoneTime[]
+}
+
+model ActivityStream {
+  id         Int      @id @default(autoincrement())
+  activityId Int      @unique
+  type       String // 'power', 'heartrate', etc.
+  data       Bytes // Compressed binary data
+  metadata   Json // Store metadata like original_size, resolution
+  createdAt  DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt  DateTime @updatedAt @db.Timestamptz(6)
+  activity   Activity @relation(fields: [activityId], references: [id], onDelete: Cascade)
+
+  @@index([activityId, type])
+}
+
+model ActivityZoneTime {
+  id         Int      @id @default(autoincrement())
+  activityId Int
+  type       String // 'power' or 'heartrate'
+  zoneNumber Int // 1-5
+  seconds    Int
+  source     String // 'strava' or 'calculated'
+  activity   Activity @relation(fields: [activityId], references: [id], onDelete: Cascade)
+
+  @@unique([activityId, type, zoneNumber])
 }
 
 model ServiceConnection {
@@ -131,4 +159,30 @@ model Fitness {
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([userId, date])
+}
+
+model ZoneSet {
+  id        Int      @id @default(autoincrement())
+  userId    String
+  type      String // 'power' or 'heartrate'
+  source    String // 'strava' or 'custom'
+  name      String
+  isDefault Boolean  @default(false)
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @db.Timestamptz(6)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  zones     Zone[]
+
+  @@unique([userId, type, source, name])
+}
+
+model Zone {
+  id        Int     @id @default(autoincrement())
+  zoneSetId Int
+  number    Int // 1-5
+  min       Int
+  max       Int
+  zoneSet   ZoneSet @relation(fields: [zoneSetId], references: [id], onDelete: Cascade)
+
+  @@unique([zoneSetId, number])
 }

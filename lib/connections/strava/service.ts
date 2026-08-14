@@ -19,6 +19,8 @@ import {
   stravaActivitySchema,
   StravaActivityStream,
   stravaActivityStreamSchema,
+  StravaActivityZones,
+  stravaActivityZonesSchema,
 } from './schemas/activities';
 import { z } from 'zod';
 
@@ -131,7 +133,7 @@ async function revoke(userId: string) {
 }
 
 async function exchangeStravaToken<
-  T extends 'authorization_code' | 'refresh_token'
+  T extends 'authorization_code' | 'refresh_token',
 >(
   grantType: T,
   additionalPayload: Record<string, unknown>
@@ -250,6 +252,15 @@ async function getActivity(userId: string, id: string) {
   return stravaActivitySchema.parse(response);
 }
 
+async function getActivityZones(userId: string, activityId: number) {
+  const token = await getToken(userId);
+  const url = `/activities/${activityId}/zones`;
+
+  const response = await fetchStravaApi(url, token);
+
+  return stravaActivityZonesSchema.parse(response);
+}
+
 // TODO: Extend this to support query params
 async function getActivityStreams(userId: string, activityIds: number[]) {
   const results: Record<string, StravaActivityStream | null> = {};
@@ -319,13 +330,84 @@ async function getActivityStreams(userId: string, activityIds: number[]) {
   };
 }
 
+async function getActivitiesZones(userId: string, activityIds: number[]) {
+  const results: Record<string, StravaActivityZones | null> = {};
+  const failedIds: number[] = [];
+
+  // Process in batches to respect rate limits
+  for (
+    let i = 0;
+    i < activityIds.length;
+    i += STRAVA_RATE_LIMIT.requestsPerBatch
+  ) {
+    const batchIds = activityIds.slice(
+      i,
+      i + STRAVA_RATE_LIMIT.requestsPerBatch
+    );
+
+    // Use Promise.allSettled to handle individual request failures
+    const batchPromises = batchIds.map((id) =>
+      getActivityZones(userId, id).catch((error) => {
+        // TODO: Handle properly the 'Resource not found' error
+        /**
+         * Returns null for 'Resource Not Found' errors as this is valid in our app
+         * (activity may have been deleted on Strava).
+         * Other errors are logged and rethrown.
+         */
+        if (error instanceof Error) {
+          if (error.message.includes('Resource Not Found')) {
+            console.warn(
+              `Activity zones not found on Strava for activity ${id}: ${error.message}`
+            );
+            return null;
+          }
+        }
+
+        throw error;
+      })
+    );
+    const batchResults = await Promise.allSettled(batchPromises);
+
+    // Process results from this batch
+    batchResults.forEach((result, index) => {
+      const activityId = batchIds[index];
+      if (result.status === 'fulfilled') {
+        results[activityId] = result.value;
+      } else {
+        failedIds.push(activityId);
+        console.error(
+          `Failed to fetch zones for activity ${activityId}:`,
+          result.reason
+        );
+      }
+    });
+
+    // If there are more batches to process, wait before the next batch
+    if (i + STRAVA_RATE_LIMIT.requestsPerBatch < activityIds.length) {
+      await new Promise((resolve) =>
+        setTimeout(resolve, STRAVA_RATE_LIMIT.delayBetweenBatches)
+      );
+    }
+  }
+
+  return {
+    successCount: Object.keys(results).length,
+    failedCount: failedIds.length,
+    failedIds,
+    data: results,
+  };
+}
+
 export const stravaService = {
   createAuthUrl,
   connect,
   revoke,
+  refreshToken,
   getAthlete,
   getActivityStream,
   getActivityStreams,
   getActivities,
   getActivity,
+  getActivityZones,
+  getActivitiesZones,
 };

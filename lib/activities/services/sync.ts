@@ -296,6 +296,10 @@ async function syncUserActivities(
         userId,
         activityIdBatch.map((id) => Number(id))
       );
+      const activitiesZones = await stravaService.getActivitiesZones(
+        userId,
+        activityIdBatch.map((id) => Number(id))
+      );
 
       // Find the activities in this batch
       const activitiesBatch = allActivities.filter((a) =>
@@ -305,6 +309,7 @@ async function syncUserActivities(
       // Process each activity in the batch
       const batchProcessed = activitiesBatch.map((activity) => {
         const activityStream = activityStreams.data[activity.sourceId];
+        const activityZones = activitiesZones.data[activity.sourceId];
         return createProcessedActivity(
           userId,
           activity,

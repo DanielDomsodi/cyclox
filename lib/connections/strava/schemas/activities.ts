@@ -26,6 +26,28 @@ export const stravaActivityStreamSchema = z.record(
 
 export type StravaActivityStream = z.infer<typeof stravaActivityStreamSchema>;
 
+export const stravaActivityZoneSchema = z.object({
+  type: z.enum(['heartrate', 'power']),
+  resource_state: z.number(),
+  sensor_based: z.boolean(),
+  distribution_buckets: z.array(
+    z.object({
+      min: z.number(),
+      max: z.number(),
+      time: z.number().describe('Time in seconds'),
+    })
+  ),
+
+  score: z.number().optional(),
+  points: z.number().optional(),
+  custom_zones: z.boolean().optional(),
+});
+
+export const stravaActivityZonesSchema = z.array(stravaActivityZoneSchema);
+
+export type StravaActivityZone = z.infer<typeof stravaActivityZoneSchema>;
+export type StravaActivityZones = z.infer<typeof stravaActivityZonesSchema>;
+
 export const stravaActivitySchema = z.object({
   id: z.number().describe('Unique Strava activity ID'),
   name: z.string(),
